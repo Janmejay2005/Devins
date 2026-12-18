@@ -1490,8 +1490,8 @@ def fast_plan(
             "amount": 0,
             "confidence": 0.0,
             "reason": (
-                "Type task could not be matched to a safe "
-                "non-sensitive input using the explicit task value."
+                f"Type task for target '{target or 'unknown'}' could not be matched "
+                f"to a safe non-sensitive input among {len(dom_elements)} DOM elements."
             ),
             "vlm_latency_ms": round(
                 latency,

@@ -1538,7 +1538,8 @@ function renderActionHistory() {
 function showNoActionResult(
     task,
     analysis,
-    image
+    image,
+    domElementsCount = 0
 ) {
 
     const {
@@ -1580,6 +1581,22 @@ function showNoActionResult(
                 </span>
 
                 ${confidence}
+            </div>
+
+            <div class="row">
+                <span class="label">
+                    Reason:
+                </span>
+
+                ${escapeHTML(reason || "No safe action matched.")}
+            </div>
+
+            <div class="row">
+                <span class="label">
+                    Safe DOM elements:
+                </span>
+
+                ${Number(domElementsCount || 0)}
             </div>
 
             <div class="row">
@@ -2236,7 +2253,9 @@ currentActionRetryCount = 0;
 
                         analysis,
 
-                        currentCapture.sanitizedImage
+                        currentCapture.sanitizedImage,
+
+                        currentCapture.dom_elements?.length || 0
                     );
                 }
 
