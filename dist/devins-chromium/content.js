@@ -1874,11 +1874,6 @@ function collectSafeDOMUntimed() {
                     "role"
                 ) || "";
 
-            const id =
-                element.getAttribute(
-                    "id"
-                ) || "";
-
             const ariaLabel =
                 element.getAttribute(
                     "aria-label"
@@ -1893,62 +1888,6 @@ function collectSafeDOMUntimed() {
                 element.getAttribute(
                     "placeholder"
                 ) || "";
-
-            let associatedLabel = "";
-
-            if (
-                tag === "input" ||
-                tag === "textarea" ||
-                tag === "select"
-            ) {
-                if (
-                    element.labels &&
-                    element.labels.length > 0
-                ) {
-                    associatedLabel =
-                        normalizeText(
-                            Array.from(element.labels)
-                                .map(l => l.innerText || l.textContent || "")
-                                .join(" ")
-                        );
-                } else if (
-                    element.previousElementSibling &&
-                    element.previousElementSibling.tagName?.toLowerCase() === "label"
-                ) {
-                    associatedLabel =
-                        normalizeText(
-                            element.previousElementSibling.innerText ||
-                            element.previousElementSibling.textContent ||
-                            ""
-                        );
-                } else {
-                    const fieldContainer =
-                        element.closest(
-                            ".field, .form-group, .input-group, div, p, li, td, section"
-                        );
-
-                    if (fieldContainer) {
-                        const containerInputs =
-                            fieldContainer.querySelectorAll(
-                                "input, textarea, select"
-                            );
-                        const containerLabels =
-                            fieldContainer.querySelectorAll("label");
-
-                        if (
-                            containerInputs.length === 1 &&
-                            containerLabels.length === 1
-                        ) {
-                            associatedLabel =
-                                normalizeText(
-                                    containerLabels[0].innerText ||
-                                    containerLabels[0].textContent ||
-                                    ""
-                                );
-                        }
-                    }
-                }
-            }
 
 
             // =================================================
@@ -2031,17 +1970,10 @@ function collectSafeDOMUntimed() {
             // =================================================
 
             let label =
-                associatedLabel ||
                 ariaLabel ||
-                text ||
                 name ||
                 placeholder ||
                 "";
-
-            let safeName = name;
-            let safeId = id;
-            let safePlaceholder = placeholder;
-            let safeAria = ariaLabel;
 
 
             if (
@@ -2074,26 +2006,6 @@ function collectSafeDOMUntimed() {
 
                 label =
                     label.replace(
-                        /password/gi,
-                        "secure field"
-                    );
-                safeName =
-                    safeName.replace(
-                        /password/gi,
-                        "secure field"
-                    );
-                safeId =
-                    safeId.replace(
-                        /password/gi,
-                        "secure field"
-                    );
-                safePlaceholder =
-                    safePlaceholder.replace(
-                        /password/gi,
-                        "secure field"
-                    );
-                safeAria =
-                    safeAria.replace(
                         /password/gi,
                         "secure field"
                     );
@@ -2132,30 +2044,6 @@ function collectSafeDOMUntimed() {
 
                 text:
                     text.slice(
-                        0,
-                        120
-                    ),
-
-                name:
-                    safeName.slice(
-                        0,
-                        120
-                    ),
-
-                id:
-                    safeId.slice(
-                        0,
-                        120
-                    ),
-
-                placeholder:
-                    safePlaceholder.slice(
-                        0,
-                        120
-                    ),
-
-                aria:
-                    safeAria.slice(
                         0,
                         120
                     ),
@@ -5884,7 +5772,6 @@ function executeClick(action) {
             action: "click",
             error:
                 validation.error ||
-                validation.reason ||
                 "Browser action rejected by local safety policy."
         };
     }
@@ -6291,28 +6178,8 @@ function executeType(
     // SET VALUE
     // ========================================================
 
-    const prototype =
-        input.tagName?.toLowerCase() === "textarea"
-            ? window.HTMLTextAreaElement?.prototype
-            : window.HTMLInputElement?.prototype;
-
-    const nativeValueSetter =
-        prototype
-            ? Object.getOwnPropertyDescriptor(
-                prototype,
-                "value"
-            )?.set
-            : null;
-
-    if (typeof nativeValueSetter === "function") {
-        nativeValueSetter.call(
-            input,
-            String(value)
-        );
-    } else {
-        input.value =
-            String(value);
-    }
+    input.value =
+        String(value);
 
 
     // ========================================================

@@ -120,23 +120,6 @@ def task_lower(task: str) -> str:
     return normalize_text(task).lower()
 
 
-TYPE_VERBS = (
-    "type",
-    "enter",
-    "fill",
-    "write",
-    "input",
-    "insert",
-    "put",
-    "change",
-    "set",
-    "update",
-    "edit",
-    "replace",
-    "modify",
-)
-
-
 def extract_explicit_type_value(
     task: str
 ) -> Optional[str]:
@@ -144,25 +127,6 @@ def extract_explicit_type_value(
     """
     Extract ONLY text explicitly quoted by the user.
     """
-
-    source = task or ""
-
-    # Prefer a quoted value explicitly preceded by to/with/into/as
-    # (e.g., change phone from "111" to "1234567890").
-    targeted_match = re.search(
-        r"""\b(?:to|with|into|as)\s+(?:["“](.*?)["”]|['‘](.*?)['’])""",
-        source,
-        flags=re.DOTALL | re.IGNORECASE
-    )
-
-    if targeted_match:
-        value = normalize_text(
-            targeted_match.group(1)
-            if targeted_match.group(1) is not None
-            else targeted_match.group(2)
-        )
-        if value:
-            return value
 
     patterns = [
         r"""["“](.*?)["”]""",
@@ -173,7 +137,7 @@ def extract_explicit_type_value(
 
         match = re.search(
             pattern,
-            source,
+            task or "",
             flags=re.DOTALL
         )
 
@@ -191,10 +155,33 @@ def is_type_task(
 ) -> bool:
 
     t = task_lower(task)
+    type_verbs = (
+        "type ",
+        "enter ",
+        "fill ",
+        "write ",
+        "input ",
+        "insert ",
+        "put "
+    )
+
+    target_words = (
+        "field",
+        "input",
+        "textbox",
+        "text box",
+        "form"
+    )
 
     has_type_verb = any(
-        re.search(rf"\b{re.escape(verb)}\b", t)
-        for verb in TYPE_VERBS
+        t.startswith(word) or
+        f" {word}" in t
+        for word in type_verbs
+    )
+
+    has_target = any(
+        word in t
+        for word in target_words
     )
 
     has_explicit_value = (
@@ -203,6 +190,7 @@ def is_type_task(
 
     return (
         has_type_verb and
+        has_target and
         has_explicit_value
     )
 
@@ -474,31 +462,6 @@ FIELD_ALIASES = {
 }
 
 
-def canonicalize_field_target(
-    candidate: str
-) -> str:
-
-    candidate_lower = normalize_text(candidate).lower()
-
-    if not candidate_lower:
-        return ""
-
-    for canonical, aliases in FIELD_ALIASES.items():
-
-        for alias in aliases:
-
-            alias_lower = alias.lower()
-
-            if (
-                candidate_lower == alias_lower
-                or
-                alias_lower in candidate_lower
-            ):
-                return canonical
-
-    return candidate_lower
-
-
 def extract_requested_target(
     task: str
 ) -> str:
@@ -511,7 +474,7 @@ def extract_requested_target(
 
     field_patterns = [
         r"\bfill\s+(?:the\s+)?([a-z][a-z0-9 _-]*?)\s+field\b",
-        r"\b(?:enter|write|input|insert|put)\s+(?:.*?\s+)?in(?:to)?\s+(?:the\s+)?([a-z][a-z0-9 _-]*?)\s+field\b",
+        r"\b(?:enter|write|input|insert|put)\s+(?:.*?\s+)?in\s+(?:the\s+)?([a-z][a-z0-9 _-]*?)\s+field\b",
         r"\bin\s+(?:the\s+)?([a-z][a-z0-9 _-]*?)\s+field\b",
         r"\binto\s+(?:the\s+)?([a-z][a-z0-9 _-]*?)\s+field\b",
         r"\bto\s+(?:the\s+)?([a-z][a-z0-9 _-]*?)\s+field\b",
@@ -532,65 +495,37 @@ def extract_requested_target(
             )
 
             if candidate:
-                return canonicalize_field_target(candidate)
 
-    # --------------------------------------------------------
-    # GENERIC TYPE / CHANGE TARGETS WITHOUT LITERAL "field"
-    # e.g. change PHONE number to "1234567890"
-    #      type "hello" into search
-    #      set email to "a@b.com"
-    # --------------------------------------------------------
+                candidate_lower = candidate.lower()
 
-    if is_type_task(task):
+                for canonical, aliases in FIELD_ALIASES.items():
 
-        # Isolate first typing clause if an unsplit compound task arrives
-        stripped = re.sub(
-            r"""["“].*?["”]|['‘].*?['’]""",
-            " ",
-            task or "",
-            flags=re.DOTALL
-        )
-        stripped = re.split(
-            r"\b(?:and\s+then|then|and)\s+(?:click|press|select|submit|scroll|wait)\b|;",
-            stripped,
-            maxsplit=1,
-            flags=re.IGNORECASE
-        )[0]
-        stripped = normalize_text(stripped).lower()
+                    for alias in aliases:
 
-        verb_alt = "|".join(re.escape(v) for v in TYPE_VERBS)
-        stripped = re.sub(
-            rf"^(?:{verb_alt})\b\s*",
-            "",
-            stripped
-        )
-        stripped = re.sub(
-            r"\b(?:in|into|to|with|as|from|for|of|on)\b",
-            " ",
-            stripped
-        )
-        stripped = re.sub(
-            r"\b(?:the|a|an|field|input|textbox|text box|element|box|value)\b",
-            " ",
-            stripped
-        )
-        stripped = normalize_text(stripped)
+                        alias_lower = alias.lower()
 
-        if stripped:
-            return canonicalize_field_target(stripped)
+                        if (
+                            candidate_lower == alias_lower
+                            or
+                            alias_lower in candidate_lower
+                        ):
+                            return canonical
+
+                return candidate
 
     # --------------------------------------------------------
     # GENERIC BUTTON TARGETS
     # --------------------------------------------------------
 
     button_patterns = [
-        r"\bclick\s+(?:the\s+)?(.+?)\s+button\b",
-        r"\bpress\s+(?:the\s+)?(.+?)\s+button\b",
-        r"\bselect\s+(?:the\s+)?(.+?)\s+button\b",
-        r"\bclick\s+(?:the\s+)?(.+?)\s*$",
-        r"\bpress\s+(?:the\s+)?(.+?)\s*$",
-        r"\bselect\s+(?:the\s+)?(.+?)\s*$",
-    ]
+    r"\bclick\s+(?:the\s+)?(.+?)\s+button\b",
+    r"\bpress\s+(?:the\s+)?(.+?)\s+button\b",
+    r"\bselect\s+(?:the\s+)?(.+?)\s+button\b",
+
+    r"\bclick\s+(?:the\s+)?(.+?)\s*$",
+    r"\bpress\s+(?:the\s+)?(.+?)\s*$",
+    r"\bselect\s+(?:the\s+)?(.+?)\s*$",
+]
 
     for pattern in button_patterns:
 
@@ -602,20 +537,8 @@ def extract_requested_target(
         if match:
 
             candidate = normalize_text(
-                re.sub(
-                    r"\s+(?:button|link|element)\s*$",
-                    "",
-                    re.sub(r"[.!?,;:]+$", "", match.group(1)).strip()
-                )
+                match.group(1)
             )
-            candidate = re.sub(r"[.!?,;:]+$", "", candidate).strip()
-
-            if candidate in (
-                "submit",
-                "submit form",
-                "submit application",
-            ):
-                return "submit"
 
             if candidate:
                 return candidate
@@ -886,12 +809,9 @@ def score_element_for_target(
                     0.6
                 )
 
-    if (
-        score > 0 and
-        tag in (
-            "input",
-            "textarea"
-        )
+    if tag in (
+        "input",
+        "textarea"
     ):
         score += 5
 
@@ -1073,8 +993,7 @@ def find_target_state(
 
     # Phase 6:
     # Known editable targets must resolve against input fields.
-    # ("submit" is a button/submit control, never an editable text field.)
-    if target in FIELD_ALIASES and target != "submit":
+    if target in FIELD_ALIASES:
         require_input = True
 
     candidates = []
@@ -1490,8 +1409,8 @@ def fast_plan(
             "amount": 0,
             "confidence": 0.0,
             "reason": (
-                f"Type task for target '{target or 'unknown'}' could not be matched "
-                f"to a safe non-sensitive input among {len(dom_elements)} DOM elements."
+                "Type task could not be matched to a safe "
+                "non-sensitive input using the explicit task value."
             ),
             "vlm_latency_ms": round(
                 latency,
@@ -1535,25 +1454,17 @@ def fast_plan(
             target in FIELD_ALIASES
         )
 
-        want_input = (
-            target in FIELD_ALIASES and target != "submit"
-        ) or any(
-            word in t
-            for word in ("field", "input", "textbox", "text box")
-        )
-
-        want_button = (
-            target == "submit" or
-            (not want_input and "button" in t)
-        )
-
         element, state = find_target_state(
-            dom_elements,
-            target,
-            detections,
-            require_input=want_input,
-            require_button=want_button
-        )
+    dom_elements,
+    target,
+    detections,
+    require_input=(
+        target in FIELD_ALIASES
+    ),
+    require_button=(
+        target == "submit"
+    )
+)
 
         if (
             element is not None

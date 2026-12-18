@@ -69,7 +69,7 @@ if (!taskInput) {
 const API_URL =
     "https://devins.onrender.com/analyze";
 
-const MAX_AGENT_STEPS = 6;
+const MAX_AGENT_STEPS = 4;
 
 const ACTION_SETTLE_DELAY_MS = 500;
 
@@ -167,103 +167,6 @@ function getTask() {
     );
 }
 
-const TYPE_VERB_REGEX =
-    /\b(?:fill|enter|type|write|input|insert|put|change|set|update|edit|replace|modify)\b/i;
-
-const CLAUSE_ACTION_START_REGEX =
-    /^(?:click|press|select|submit|type|enter|fill|write|input|insert|put|change|set|update|edit|replace|modify|scroll|wait)\b/i;
-
-const TYPE_CLAUSE_WITH_VERB_REGEX =
-    /^\s*(fill|enter|type|write|input|insert|put|change|set|update|edit|replace|modify)\b/i;
-
-function splitCompoundTaskClauses(
-    task
-) {
-    const text =
-        String(task || "")
-            .replace(/\s+/g, " ")
-            .trim();
-
-    if (!text) {
-        return [];
-    }
-
-    const clauses = [];
-    let current = "";
-    let activeQuote = null;
-    let lastVerb = "";
-
-    for (let i = 0; i < text.length; i++) {
-        const ch = text[i];
-
-        if (
-            (ch === '"' || ch === "'" || ch === "“" || ch === "”" || ch === "‘" || ch === "’")
-        ) {
-            if (!activeQuote) {
-                activeQuote = ch;
-            } else if (
-                activeQuote === ch ||
-                (activeQuote === "“" && ch === "”") ||
-                (activeQuote === "‘" && ch === "’")
-            ) {
-                activeQuote = null;
-            }
-            current += ch;
-            continue;
-        }
-
-        if (!activeQuote) {
-            const remainder = text.slice(i);
-            const sepMatch = remainder.match(
-                /^(?:\s*;\s*|\s*,\s*(?:and\s+then|then|and)\s+|\s+(?:and\s+then|then|and)\s+)/i
-            );
-
-            if (sepMatch) {
-                const afterSep = remainder.slice(sepMatch[0].length);
-                const verbMatch = current.match(TYPE_CLAUSE_WITH_VERB_REGEX);
-                if (verbMatch) {
-                    lastVerb = verbMatch[1];
-                }
-
-                const hasActionStart =
-                    CLAUSE_ACTION_START_REGEX.test(afterSep);
-
-                // Also split multi-field clauses like:
-                // Fill the Full name field with "KDF" and the Phone Number field with "9876543210"
-                const nextSegmentUntilSep = afterSep.split(
-                    /\s*,\s*(?:and\s+then|then|and)\s+|\s+(?:and\s+then|then|and)\s+|;/i
-                )[0];
-                const isImplicitFollowUpTypeClause =
-                    Boolean(lastVerb) &&
-                    !hasActionStart &&
-                    hasExplicitQuotedValue(current) &&
-                    hasExplicitQuotedValue(nextSegmentUntilSep);
-
-                if (hasActionStart || isImplicitFollowUpTypeClause) {
-                    const trimmed = current.trim();
-                    if (trimmed) {
-                        clauses.push(trimmed);
-                    }
-                    current = isImplicitFollowUpTypeClause
-                        ? `${lastVerb} `
-                        : "";
-                    i += sepMatch[0].length - 1;
-                    continue;
-                }
-            }
-        }
-
-        current += ch;
-    }
-
-    const tail = current.trim();
-    if (tail) {
-        clauses.push(tail);
-    }
-
-    return clauses.length > 0 ? clauses : [text];
-}
-
 function isSubmitCompoundTask(
     task
 ) {
@@ -275,7 +178,8 @@ function isSubmitCompoundTask(
             .trim();
 
     const hasTypeIntent =
-        TYPE_VERB_REGEX.test(t);
+        /\b(fill|enter|type|write|input|insert|put)\b/i
+            .test(t);
 
     const hasSubmitIntent =
         /\bsubmit\b/i
@@ -328,20 +232,14 @@ function validateCompoundTask(
     task
 ) {
 
-    const clauses =
-        splitCompoundTaskClauses(task);
+    if (!isSubmitCompoundTask(task)) {
 
-    const hasUnquotedTypeClause =
-        clauses.some(
-            clause =>
-                TYPE_VERB_REGEX.test(clause) &&
-                !hasExplicitQuotedValue(clause)
-        );
+        return {
+            valid: true
+        };
+    }
 
-    if (
-        (isSubmitCompoundTask(task) && !hasExplicitQuotedValue(task)) ||
-        (clauses.length > 1 && hasUnquotedTypeClause)
-    ) {
+    if (!hasExplicitQuotedValue(task)) {
 
         return {
 
@@ -352,7 +250,8 @@ function validateCompoundTask(
                 "but no explicit value was supplied. " +
                 "For privacy, the agent will not read or reuse " +
                 "a value from the webpage. " +
-                "Example: Change Phone Number to \"1234567890\" and click submit."
+                "Example: Fill the Full Name field with " +
+                "\"Amit Kumar\" and submit the form."
         };
     }
 
@@ -372,13 +271,6 @@ function buildAgentTaskSteps(
         original
             .replace(/\s+/g, " ")
             .trim();
-
-    const clauses =
-        splitCompoundTaskClauses(normalized);
-
-    if (clauses.length > 1) {
-        return clauses;
-    }
 
     if (isSubmitCompoundTask(original)) {
 
@@ -409,7 +301,7 @@ function buildAgentTaskSteps(
         } else {
             const fillFieldMatch =
                 normalized.match(
-                    /\b(?:fill|enter|type|write|input|insert|put|change|set|update|edit|replace|modify)\s+(?:the\s+)?(.+?)\s+field\b/i
+                    /\b(?:fill|enter|type|write|input|insert|put)\s+(?:the\s+)?(.+?)\s+field\b/i
                 );
 
             if (fillFieldMatch) {
@@ -420,6 +312,7 @@ function buildAgentTaskSteps(
 
         if (fieldTarget && value) {
             return [
+                `Click the ${fieldTarget} field`,
                 `Type "${value}" into the ${fieldTarget} field`,
                 "Click Submit"
             ];
@@ -1049,36 +942,12 @@ function buildPrivacySafePayload(
             element.role || ""
         ),
 
-    label:
-        sanitizeDomLabel(
+   label:
+    element.is_button
+        ? sanitizeDomLabel(
             element.label
-        ),
-
-    text:
-        sanitizeDomLabel(
-            element.text
-        ),
-
-    name:
-        sanitizeDomLabel(
-            element.name
-        ),
-
-    id:
-        sanitizeDomLabel(
-            element.id
-        ),
-
-    placeholder:
-        sanitizeDomLabel(
-            element.placeholder
-        ),
-
-    aria:
-        sanitizeDomLabel(
-            element.aria ||
-            element["aria-label"]
-        ),
+        )
+        : "",
 
     x:
         Number(
@@ -1538,8 +1407,7 @@ function renderActionHistory() {
 function showNoActionResult(
     task,
     analysis,
-    image,
-    domElementsCount = 0
+    image
 ) {
 
     const {
@@ -1581,22 +1449,6 @@ function showNoActionResult(
                 </span>
 
                 ${confidence}
-            </div>
-
-            <div class="row">
-                <span class="label">
-                    Reason:
-                </span>
-
-                ${escapeHTML(reason || "No safe action matched.")}
-            </div>
-
-            <div class="row">
-                <span class="label">
-                    Safe DOM elements:
-                </span>
-
-                ${Number(domElementsCount || 0)}
             </div>
 
             <div class="row">
@@ -2253,9 +2105,7 @@ currentActionRetryCount = 0;
 
                         analysis,
 
-                        currentCapture.sanitizedImage,
-
-                        currentCapture.dom_elements?.length || 0
+                        currentCapture.sanitizedImage
                     );
                 }
 
@@ -2496,7 +2346,6 @@ console.log(
 
             if (
                 compoundTask &&
-                currentTaskIndex >= agentTaskSteps.length - 1 &&
                 analysis.actionType === "click" &&
                 /\bsubmit\b/i.test(
                     currentTask
