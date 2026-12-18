@@ -69,7 +69,7 @@ if (!taskInput) {
 const API_URL =
     "https://devins.onrender.com/analyze";
 
-const MAX_AGENT_STEPS = 4;
+const MAX_AGENT_STEPS = 6;
 
 const ACTION_SETTLE_DELAY_MS = 500;
 
@@ -167,6 +167,78 @@ function getTask() {
     );
 }
 
+const TYPE_VERB_REGEX =
+    /\b(?:fill|enter|type|write|input|insert|put|change|set|update|edit|replace|modify)\b/i;
+
+const CLAUSE_ACTION_START_REGEX =
+    /^(?:click|press|select|submit|type|enter|fill|write|input|insert|put|change|set|update|edit|replace|modify|scroll|wait)\b/i;
+
+function splitCompoundTaskClauses(
+    task
+) {
+    const text =
+        String(task || "")
+            .replace(/\s+/g, " ")
+            .trim();
+
+    if (!text) {
+        return [];
+    }
+
+    const clauses = [];
+    let current = "";
+    let activeQuote = null;
+
+    for (let i = 0; i < text.length; i++) {
+        const ch = text[i];
+
+        if (
+            (ch === '"' || ch === "'" || ch === "“" || ch === "”" || ch === "‘" || ch === "’")
+        ) {
+            if (!activeQuote) {
+                activeQuote = ch;
+            } else if (
+                activeQuote === ch ||
+                (activeQuote === "“" && ch === "”") ||
+                (activeQuote === "‘" && ch === "’")
+            ) {
+                activeQuote = null;
+            }
+            current += ch;
+            continue;
+        }
+
+        if (!activeQuote) {
+            const remainder = text.slice(i);
+            const sepMatch = remainder.match(
+                /^(?:\s*;\s*|\s*,\s*(?:and\s+then|then|and)\s+|\s+(?:and\s+then|then|and)\s+)/i
+            );
+
+            if (sepMatch) {
+                const afterSep = remainder.slice(sepMatch[0].length);
+                if (CLAUSE_ACTION_START_REGEX.test(afterSep)) {
+                    const trimmed = current.trim();
+                    if (trimmed) {
+                        clauses.push(trimmed);
+                    }
+                    current = "";
+                    i += sepMatch[0].length - 1;
+                    continue;
+                }
+            }
+        }
+
+        current += ch;
+    }
+
+    const tail = current.trim();
+    if (tail) {
+        clauses.push(tail);
+    }
+
+    return clauses.length > 0 ? clauses : [text];
+}
+
 function isSubmitCompoundTask(
     task
 ) {
@@ -178,8 +250,7 @@ function isSubmitCompoundTask(
             .trim();
 
     const hasTypeIntent =
-        /\b(fill|enter|type|write|input|insert|put)\b/i
-            .test(t);
+        TYPE_VERB_REGEX.test(t);
 
     const hasSubmitIntent =
         /\bsubmit\b/i
@@ -232,14 +303,20 @@ function validateCompoundTask(
     task
 ) {
 
-    if (!isSubmitCompoundTask(task)) {
+    const clauses =
+        splitCompoundTaskClauses(task);
 
-        return {
-            valid: true
-        };
-    }
+    const hasUnquotedTypeClause =
+        clauses.some(
+            clause =>
+                TYPE_VERB_REGEX.test(clause) &&
+                !hasExplicitQuotedValue(clause)
+        );
 
-    if (!hasExplicitQuotedValue(task)) {
+    if (
+        (isSubmitCompoundTask(task) && !hasExplicitQuotedValue(task)) ||
+        (clauses.length > 1 && hasUnquotedTypeClause)
+    ) {
 
         return {
 
@@ -250,8 +327,7 @@ function validateCompoundTask(
                 "but no explicit value was supplied. " +
                 "For privacy, the agent will not read or reuse " +
                 "a value from the webpage. " +
-                "Example: Fill the Full Name field with " +
-                "\"Amit Kumar\" and submit the form."
+                "Example: Change Phone Number to \"1234567890\" and click submit."
         };
     }
 
@@ -271,6 +347,13 @@ function buildAgentTaskSteps(
         original
             .replace(/\s+/g, " ")
             .trim();
+
+    const clauses =
+        splitCompoundTaskClauses(normalized);
+
+    if (clauses.length > 1) {
+        return clauses;
+    }
 
     if (isSubmitCompoundTask(original)) {
 
@@ -301,7 +384,7 @@ function buildAgentTaskSteps(
         } else {
             const fillFieldMatch =
                 normalized.match(
-                    /\b(?:fill|enter|type|write|input|insert|put)\s+(?:the\s+)?(.+?)\s+field\b/i
+                    /\b(?:fill|enter|type|write|input|insert|put|change|set|update|edit|replace|modify)\s+(?:the\s+)?(.+?)\s+field\b/i
                 );
 
             if (fillFieldMatch) {
@@ -312,7 +395,6 @@ function buildAgentTaskSteps(
 
         if (fieldTarget && value) {
             return [
-                `Click the ${fieldTarget} field`,
                 `Type "${value}" into the ${fieldTarget} field`,
                 "Click Submit"
             ];
@@ -942,12 +1024,36 @@ function buildPrivacySafePayload(
             element.role || ""
         ),
 
-   label:
-    element.is_button
-        ? sanitizeDomLabel(
+    label:
+        sanitizeDomLabel(
             element.label
-        )
-        : "",
+        ),
+
+    text:
+        sanitizeDomLabel(
+            element.text
+        ),
+
+    name:
+        sanitizeDomLabel(
+            element.name
+        ),
+
+    id:
+        sanitizeDomLabel(
+            element.id
+        ),
+
+    placeholder:
+        sanitizeDomLabel(
+            element.placeholder
+        ),
+
+    aria:
+        sanitizeDomLabel(
+            element.aria ||
+            element["aria-label"]
+        ),
 
     x:
         Number(
@@ -2346,6 +2452,7 @@ console.log(
 
             if (
                 compoundTask &&
+                currentTaskIndex >= agentTaskSteps.length - 1 &&
                 analysis.actionType === "click" &&
                 /\bsubmit\b/i.test(
                     currentTask

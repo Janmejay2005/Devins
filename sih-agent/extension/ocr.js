@@ -684,6 +684,14 @@
                 )) !== null
         ) {
 
+            if (
+                detector.type === "PAN" &&
+                typeof isValidPANCandidate === "function" &&
+                !isValidPANCandidate(match[0])
+            ) {
+                continue;
+            }
+
             const startIndex = match.index;
 
             const endIndex =
