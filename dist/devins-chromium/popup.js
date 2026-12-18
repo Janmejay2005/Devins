@@ -173,6 +173,9 @@ const TYPE_VERB_REGEX =
 const CLAUSE_ACTION_START_REGEX =
     /^(?:click|press|select|submit|type|enter|fill|write|input|insert|put|change|set|update|edit|replace|modify|scroll|wait)\b/i;
 
+const TYPE_CLAUSE_WITH_VERB_REGEX =
+    /^\s*(fill|enter|type|write|input|insert|put|change|set|update|edit|replace|modify)\b/i;
+
 function splitCompoundTaskClauses(
     task
 ) {
@@ -188,6 +191,7 @@ function splitCompoundTaskClauses(
     const clauses = [];
     let current = "";
     let activeQuote = null;
+    let lastVerb = "";
 
     for (let i = 0; i < text.length; i++) {
         const ch = text[i];
@@ -216,12 +220,33 @@ function splitCompoundTaskClauses(
 
             if (sepMatch) {
                 const afterSep = remainder.slice(sepMatch[0].length);
-                if (CLAUSE_ACTION_START_REGEX.test(afterSep)) {
+                const verbMatch = current.match(TYPE_CLAUSE_WITH_VERB_REGEX);
+                if (verbMatch) {
+                    lastVerb = verbMatch[1];
+                }
+
+                const hasActionStart =
+                    CLAUSE_ACTION_START_REGEX.test(afterSep);
+
+                // Also split multi-field clauses like:
+                // Fill the Full name field with "KDF" and the Phone Number field with "9876543210"
+                const nextSegmentUntilSep = afterSep.split(
+                    /\s*,\s*(?:and\s+then|then|and)\s+|\s+(?:and\s+then|then|and)\s+|;/i
+                )[0];
+                const isImplicitFollowUpTypeClause =
+                    Boolean(lastVerb) &&
+                    !hasActionStart &&
+                    hasExplicitQuotedValue(current) &&
+                    hasExplicitQuotedValue(nextSegmentUntilSep);
+
+                if (hasActionStart || isImplicitFollowUpTypeClause) {
                     const trimmed = current.trim();
                     if (trimmed) {
                         clauses.push(trimmed);
                     }
-                    current = "";
+                    current = isImplicitFollowUpTypeClause
+                        ? `${lastVerb} `
+                        : "";
                     i += sepMatch[0].length - 1;
                     continue;
                 }

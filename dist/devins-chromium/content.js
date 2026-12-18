@@ -1924,7 +1924,7 @@ function collectSafeDOMUntimed() {
                 } else {
                     const fieldContainer =
                         element.closest(
-                            ".field, .form-group, .input-group"
+                            ".field, .form-group, .input-group, div, p, li, td, section"
                         );
 
                     if (fieldContainer) {
@@ -1932,17 +1932,17 @@ function collectSafeDOMUntimed() {
                             fieldContainer.querySelectorAll(
                                 "input, textarea, select"
                             );
-                        const containerLabel =
-                            fieldContainer.querySelector("label");
+                        const containerLabels =
+                            fieldContainer.querySelectorAll("label");
 
                         if (
                             containerInputs.length === 1 &&
-                            containerLabel
+                            containerLabels.length === 1
                         ) {
                             associatedLabel =
                                 normalizeText(
-                                    containerLabel.innerText ||
-                                    containerLabel.textContent ||
+                                    containerLabels[0].innerText ||
+                                    containerLabels[0].textContent ||
                                     ""
                                 );
                         }

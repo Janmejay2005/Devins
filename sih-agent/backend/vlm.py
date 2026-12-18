@@ -605,9 +605,10 @@ def extract_requested_target(
                 re.sub(
                     r"\s+(?:button|link|element)\s*$",
                     "",
-                    match.group(1)
+                    re.sub(r"[.!?,;:]+$", "", match.group(1)).strip()
                 )
             )
+            candidate = re.sub(r"[.!?,;:]+$", "", candidate).strip()
 
             if candidate in (
                 "submit",
